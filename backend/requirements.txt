@@ -1,0 +1,65 @@
+# ─── WEB FRAMEWORK ──────────────────────
+fastapi==0.109.2
+uvicorn[standard]==0.29.0
+python-multipart==0.0.9
+
+# ─── AUTH ───────────────────────────────
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+
+# ─── DATABASE ───────────────────────────
+sqlalchemy==2.0.30
+asyncpg==0.29.0
+alembic==1.13.1
+psycopg2-binary==2.9.9
+
+# ─── REDIS AND QUEUE ────────────────────
+redis==5.0.4
+celery==5.4.0
+flower==2.0.1
+
+# ─── AI APIs (NO GPU PACKAGES) ──────────
+openai==1.30.0
+anthropic==0.28.0
+google-generativeai==0.7.2
+groq==0.9.0
+tiktoken==0.7.0
+
+# ─── LANGCHAIN (minimal) ────────────────
+langchain==0.2.5
+langgraph==0.1.5
+
+# ─── CHROMADB (uses CPU embeddings only) 
+chromadb==0.4.24
+
+# ─── FILE PARSING ───────────────────────
+pymupdf==1.24.5
+python-docx==1.1.2
+openpyxl==3.1.4
+pandas==2.2.2
+pillow==10.3.0
+
+# ─── PHI DETECTION ──────────────────────
+presidio-analyzer==2.2.354
+presidio-anonymizer==2.2.354
+spacy==3.7.2
+
+# ─── OBSERVABILITY ──────────────────────
+opentelemetry-sdk==1.24.0
+opentelemetry-exporter-otlp==1.24.0
+opentelemetry-instrumentation-fastapi==0.45b0
+opentelemetry-instrumentation-httpx==0.45b0
+langfuse==2.36.0
+python-json-logger==2.0.7
+
+# ─── HTTP CLIENT ────────────────────────
+httpx==0.27.0
+aiohttp==3.9.5
+
+# ─── UTILITIES ──────────────────────────
+pydantic==2.7.3
+pydantic-settings==2.3.1
+python-dotenv==1.0.1
+cryptography==42.0.8
+tweepy==4.14.0
+

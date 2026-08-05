@@ -1,0 +1,7 @@
+Patient: John Smith
+DOB: 01/15/1980
+Phone: +1-555-123-4567
+SSN: 123-45-6789
+Address: 123 Main Street, Boston MA 02101
+Email: john.smith@email.com
+MRN: 00123456

@@ -1,0 +1,333 @@
+version: '3.8'
+
+services:
+
+  # ─── DATABASE ─────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: hellohospital-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-hellohospital}
+      POSTGRES_USER: ${POSTGRES_USER:-hellohospital}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hellohospital123}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hellohospital}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - hellohospital
+
+  pgbouncer:
+    profiles:
+      - optional
+    image: edoburu/pgbouncer:latest
+    container_name: hellohospital-pgbouncer
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-hellohospital}:${POSTGRES_PASSWORD:-hellohospital123}@postgres:5432/${POSTGRES_DB:-hellohospital}
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 100
+      DEFAULT_POOL_SIZE: 20
+    ports:
+      - "5433:5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - hellohospital
+
+  # ─── REDIS ────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: hellohospital-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hellohospital
+
+  # ─── CHROMADB ─────────────────────────
+  chromadb:
+    profiles:
+      - optional
+    image: chromadb/chroma:latest
+    container_name: hellohospital-chromadb
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    volumes:
+      - chromadb_data:/chroma/chroma
+    environment:
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
+    networks:
+      - hellohospital
+
+  # ─── CLICKHOUSE (for Langfuse) ───────────
+  clickhouse:
+    profiles:
+      - optional
+    image: clickhouse/clickhouse-server:latest
+    container_name: hellohospital-clickhouse
+    restart: unless-stopped
+    ports:
+      - "8123:8123"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    environment:
+      CLICKHOUSE_DB: langfuse
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: langfuse123
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    networks:
+      - hellohospital
+
+  # ─── FASTAPI BACKEND ──────────────────
+  fastapi:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: hellohospital-fastapi
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../.env
+    environment:
+      PYTHONPATH: /app
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-hellohospital}:${POSTGRES_PASSWORD:-hellohospital123}@postgres:5432/${POSTGRES_DB:-hellohospital}
+      REDIS_CLUSTER_NODES: redis://redis:6379
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      CHROMADB_HOST: chromadb
+      CHROMADB_PORT: 8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ../backend:/app
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - hellohospital
+
+  # ─── CELERY WORKERS ───────────────────
+  celery-content:
+    profiles:
+      - optional
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: hellohospital-celery-content
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      PYTHONPATH: /app
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-hellohospital}:${POSTGRES_PASSWORD:-hellohospital123}@postgres:5432/${POSTGRES_DB:-hellohospital}
+      REDIS_CLUSTER_NODES: redis://redis:6379
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      CHROMADB_HOST: chromadb
+      CHROMADB_PORT: 8000
+    depends_on:
+      - fastapi
+      - redis
+      - postgres
+    volumes:
+      - ../backend:/app
+    command: celery -A queues.celery_app worker -Q content_intelligence_jobs -c 2 --loglevel=info -n content@%%h
+    healthcheck:
+      disable: true
+    networks:
+      - hellohospital
+
+  celery-social:
+    profiles:
+      - optional
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: hellohospital-celery-social
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      PYTHONPATH: /app
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-hellohospital}:${POSTGRES_PASSWORD:-hellohospital123}@postgres:5432/${POSTGRES_DB:-hellohospital}
+      REDIS_CLUSTER_NODES: redis://redis:6379
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - fastapi
+      - redis
+    volumes:
+      - ../backend:/app
+    command: celery -A queues.celery_app worker -Q social_media_jobs -c 2 --loglevel=info -n social@%%h
+    healthcheck:
+      disable: true
+    networks:
+      - hellohospital
+
+  celery-feedback:
+    profiles:
+      - optional
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: hellohospital-celery-feedback
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      PYTHONPATH: /app
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-hellohospital}:${POSTGRES_PASSWORD:-hellohospital123}@postgres:5432/${POSTGRES_DB:-hellohospital}
+      REDIS_CLUSTER_NODES: redis://redis:6379
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - fastapi
+      - redis
+    volumes:
+      - ../backend:/app
+    command: celery -A queues.celery_app worker -Q feedback_jobs -c 2 --loglevel=info -n feedback@%%h
+    healthcheck:
+      disable: true
+    networks:
+      - hellohospital
+
+  celery-analytics:
+    profiles:
+      - optional
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: hellohospital-celery-analytics
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      PYTHONPATH: /app
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-hellohospital}:${POSTGRES_PASSWORD:-hellohospital123}@postgres:5432/${POSTGRES_DB:-hellohospital}
+      REDIS_CLUSTER_NODES: redis://redis:6379
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - fastapi
+      - redis
+    volumes:
+      - ../backend:/app
+    command: celery -A queues.celery_app worker -Q analytics_jobs -c 2 --loglevel=info -n analytics@%%h
+    healthcheck:
+      disable: true
+    networks:
+      - hellohospital
+
+  celery-beat:
+    profiles:
+      - optional
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: hellohospital-celery-beat
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      PYTHONPATH: /app
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    depends_on:
+      - redis
+    volumes:
+      - ../backend:/app
+    command: celery -A queues.celery_app beat --loglevel=info
+    healthcheck:
+      disable: true
+    networks:
+      - hellohospital
+
+  # ─── NEXT.JS FRONTEND ─────────────────
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: hellohospital-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NODE_ENV: production
+    depends_on:
+      fastapi:
+        condition: service_healthy
+    networks:
+      - hellohospital
+
+  # ─── N8N AUTOMATION ───────────────────
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: hellohospital-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      GENERIC_TIMEZONE: Asia/Kolkata
+      N8N_BASIC_AUTH_ACTIVE: "true"
+      N8N_BASIC_AUTH_USER: admin
+      N8N_BASIC_AUTH_PASSWORD: HelloN8n@123
+      LINKEDIN_ACCESS_TOKEN: ${LINKEDIN_ACCESS_TOKEN}
+      LINKEDIN_ORGANIZATION_ID: ${LINKEDIN_ORGANIZATION_ID}
+      TWITTER_BEARER_TOKEN: ${TWITTER_BEARER_TOKEN}
+      TWITTER_API_KEY: ${TWITTER_API_KEY}
+      TWITTER_API_SECRET: ${TWITTER_API_SECRET}
+      TWITTER_ACCESS_TOKEN: ${TWITTER_ACCESS_TOKEN}
+      TWITTER_ACCESS_TOKEN_SECRET: ${TWITTER_ACCESS_TOKEN_SECRET}
+      FACEBOOK_PAGE_ID: ${FACEBOOK_PAGE_ID}
+      FACEBOOK_PAGE_ACCESS_TOKEN: ${FACEBOOK_PAGE_ACCESS_TOKEN}
+      INSTAGRAM_BUSINESS_ACCOUNT_ID: ${INSTAGRAM_BUSINESS_ACCOUNT_ID}
+      INSTAGRAM_ACCESS_TOKEN: ${INSTAGRAM_ACCESS_TOKEN}
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - hellohospital
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  postgres_data:
+  redis_data:
+  chromadb_data:
+  n8n_data:
+  clickhouse_data:
+
+networks:
+  hellohospital:
+    driver: bridge

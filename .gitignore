@@ -1,0 +1,43 @@
+# Python
+venv/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+*.pyd
+celerybeat-schedule
+hellohospital.db
+
+# Environment variables & secrets
+.env
+.env.local
+.env.production
+.env.development
+.env.staging
+private.pem
+public.pem
+google_drive.json
+
+# Node / Frontend
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+.npm/
+
+# IDE / System
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Docker/Databases volume contents (if stored locally)
+postgres_data/
+redis_data/
+chromadb_data/
+n8n_data/
+clickhouse_data/
+backup.sql

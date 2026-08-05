@@ -1,0 +1,267 @@
+================================================================================
+HelloHospital AI Platform - Backend Setup Guide
+================================================================================
+
+SECTION 1 — PREREQUISITES CHECK
+================================================================================
+
+Verify Docker is installed:
+  docker --version
+
+Verify Docker Compose is installed:
+  docker-compose --version
+
+Verify Python 3.11 is installed:
+  python --version
+  # OR
+  python3 --version
+
+Verify Node.js 18+ is installed:
+  node --version
+
+
+SECTION 2 — FIRST TIME SETUP
+================================================================================
+
+Navigate to project root:
+  cd /path/to/hellohospital-ai-platform
+
+Copy .env.example to .env:
+  cp .env.example .env
+
+Generate RS256 key pair for JWT:
+  openssl genrsa -out private.pem 2048
+  openssl rsa -in private.pem -pubout -out public.pem
+
+View private key (copy this to .env as JWT_PRIVATE_KEY):
+  cat private.pem
+
+View public key (copy this to .env as JWT_PUBLIC_KEY):
+  cat public.pem
+
+Edit .env file to add the keys:
+  # On Linux/Mac:
+  nano .env
+  # OR
+  vim .env
+  
+  # On Windows:
+  notepad .env
+
+Add these lines to .env (paste the actual key content):
+  JWT_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----
+  MIIEpAIBAAKCAQEA..."
+  -----END RSA PRIVATE KEY-----"
+  
+  JWT_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----
+  MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA..."
+  -----END PUBLIC KEY-----"
+
+Clean up key files (optional, after copying to .env):
+  rm private.pem public.pem
+
+
+SECTION 3 — START ALL DOCKER SERVICES
+================================================================================
+
+Start all services with build:
+  docker-compose up --build -d
+
+Wait for services to start (approximately 2-3 minutes)
+
+Verify PostgreSQL is running on port 5432:
+  docker-compose ps postgres
+  # OR check port:
+  netstat -an | grep 5432
+  # OR on Windows:
+  netstat -an | findstr 5432
+
+Verify Redis is running on port 6379:
+  docker-compose ps redis
+  # OR check port:
+  netstat -an | grep 6379
+  # OR on Windows:
+  netstat -an | findstr 6379
+
+Verify ChromaDB is running on port 8001:
+  docker-compose ps chromadb
+  # OR check port:
+  netstat -an | grep 8001
+  # OR on Windows:
+  netstat -an | findstr 8001
+
+Verify n8n is running on port 5678:
+  docker-compose ps n8n
+  # OR check port:
+  netstat -an | grep 5678
+  # OR on Windows:
+  netstat -an | findstr 5678
+
+Verify Langfuse is running on port 3001:
+  docker-compose ps langfuse
+  # OR check port:
+  netstat -an | grep 3001
+  # OR on Windows:
+  netstat -an | findstr 3001
+
+Verify FastAPI is running on port 8000:
+  docker-compose ps fastapi-orchestrator
+  # OR check port:
+  netstat -an | grep 8000
+  # OR on Windows:
+  netstat -an | findstr 8000
+
+Verify all 4 Celery workers are running:
+  docker-compose ps celery-content-worker
+  docker-compose ps celery-social-media-worker
+  docker-compose ps celery-feedback-worker
+  docker-compose ps celery-analytics-worker
+
+Verify Celery Beat is running:
+  docker-compose ps celery-beat
+
+View all running containers:
+  docker-compose ps
+
+
+SECTION 4 — RUN DATABASE MIGRATIONS
+================================================================================
+
+Run Alembic migrations to create database schema:
+  docker-compose exec fastapi-orchestrator alembic upgrade head
+
+Verify migrations were applied:
+  docker-compose exec fastapi-orchestrator alembic current
+
+
+SECTION 5 — SEED THE DATABASE
+================================================================================
+
+Run the database seed script to create initial data:
+  docker-compose exec fastapi-orchestrator python database/seed.py
+
+Expected output: "Database seeded successfully!"
+
+
+SECTION 6 — VERIFY EVERYTHING WORKS
+================================================================================
+
+Test health endpoint:
+  curl http://localhost:8000/health
+
+Expected response:
+  {"status":"healthy","services":{"postgres":"healthy","redis":"healthy","chromadb":"healthy"}}
+
+Test login endpoint:
+  curl -X POST http://localhost:8000/api/v1/auth/login \
+    -H "Content-Type: application/json" \
+    -d '{"email": "admin@test.com", "password": "Admin@123456"}'
+
+Expected response:
+  {
+    "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "token_type": "bearer"
+  }
+
+Test admin endpoint with token (replace YOUR_TOKEN with actual token):
+  curl http://localhost:8000/api/v1/admin/system/health \
+    -H "Authorization: Bearer YOUR_TOKEN"
+
+
+SECTION 7 — VIEW LOGS
+================================================================================
+
+Tail FastAPI logs:
+  docker-compose logs -f fastapi-orchestrator
+
+Tail Celery content worker logs:
+  docker-compose logs -f celery-content-worker
+
+Tail Celery social media worker logs:
+  docker-compose logs -f celery-social-media-worker
+
+Tail Celery feedback worker logs:
+  docker-compose logs -f celery-feedback-worker
+
+Tail Celery analytics worker logs:
+  docker-compose logs -f celery-analytics-worker
+
+Tail Celery Beat logs:
+  docker-compose logs -f celery-beat
+
+Tail all service logs:
+  docker-compose logs -f
+
+View recent logs (last 100 lines):
+  docker-compose logs --tail=100 fastapi-orchestrator
+
+
+SECTION 8 — STOP EVERYTHING
+================================================================================
+
+Stop all containers:
+  docker-compose down
+
+Stop all containers and remove volumes:
+  docker-compose down -v
+
+Stop all containers and remove volumes and images:
+  docker-compose down -v --rmi all
+
+
+SECTION 9 — USEFUL COMMANDS
+================================================================================
+
+Restart a single service (example: FastAPI):
+  docker-compose restart fastapi-orchestrator
+
+Restart a single service (example: Celery content worker):
+  docker-compose restart celery-content-worker
+
+Check queue depths in Redis:
+  docker-compose exec redis redis-cli LLEN content_queue
+  docker-compose exec redis redis-cli LLEN social_media_queue
+  docker-compose exec redis redis-cli LLEN feedback_queue
+  docker-compose exec redis redis-cli LLEN analytics_queue
+
+Access PostgreSQL directly:
+  docker-compose exec postgres psql -U hellohospital -d hellohospital_db
+
+List all tables in PostgreSQL:
+  docker-compose exec postgres psql -U hellohospital -d hellohospital_db -c "\dt"
+
+Rebuild a single service after code changes:
+  docker-compose up --build -d fastapi-orchestrator
+
+Rebuild all services after code changes:
+  docker-compose up --build -d
+
+View container resource usage:
+  docker stats
+
+Execute a command in a container:
+  docker-compose exec fastapi-orchestrator bash
+
+Check container logs for errors:
+  docker-compose logs fastapi-orchestrator | grep ERROR
+
+Prune unused Docker resources:
+  docker system prune -a
+
+View Docker disk usage:
+  docker system df
+
+Backup PostgreSQL database:
+  docker-compose exec postgres pg_dump -U hellohospital hellohospital_db > backup.sql
+
+Restore PostgreSQL database:
+  docker-compose exec -T postgres psql -U hellohospital hellohospital_db < backup.sql
+
+
+
+
+  docker-compose up -d
+
+================================================================================
+END OF SETUP GUIDE
+================================================================================

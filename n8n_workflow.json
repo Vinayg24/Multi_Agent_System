@@ -1,0 +1,88 @@
+{
+  "name": "HelloHospital Google Drive Trigger",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{"field": "minutes", "minutesInterval": 1}]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger (Every 1 min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Simulate Google Drive file uploads with different file types\n// In production this would be a real Google Drive trigger\n\nconst fileTypes = [\n  {\n    file_id: 'gdrive_img_' + Date.now(),\n    file_name: 'hospital_promo_image.jpg',\n    file_type: 'jpg',\n    file_size_bytes: 1048576,\n    drive_path: '/HelloHospital/Images/hospital_promo.jpg',\n    tenant_id: 'c2156ce1-bc7d-48cb-abb2-faf27034e68b',\n    mime_type: 'image/jpeg',\n    drive_download_url: 'https://drive.google.com/demo/image.jpg'\n  },\n  {\n    file_id: 'gdrive_vid_' + Date.now(),\n    file_name: 'doctor_introduction.mp4',\n    file_type: 'mp4',\n    file_size_bytes: 52428800,\n    drive_path: '/HelloHospital/Videos/doctor_intro.mp4',\n    tenant_id: 'c2156ce1-bc7d-48cb-abb2-faf27034e68b',\n    mime_type: 'video/mp4',\n    drive_download_url: 'https://drive.google.com/demo/video.mp4'\n  },\n  {\n    file_id: 'gdrive_doc_' + Date.now(),\n    file_name: 'cardiac_update.pdf',\n    file_type: 'pdf',\n    file_size_bytes: 524288,\n    drive_path: '/HelloHospital/Documents/cardiac_update.pdf',\n    tenant_id: 'c2156ce1-bc7d-48cb-abb2-faf27034e68b',\n    mime_type: 'application/pdf',\n    drive_download_url: 'https://drive.google.com/demo/doc.pdf'\n  },\n  {\n    file_id: 'gdrive_csv_' + Date.now(),\n    file_name: 'patient_data.csv',\n    file_type: 'csv',\n    file_size_bytes: 102400,\n    drive_path: '/HelloHospital/Data/patient_data.csv',\n    tenant_id: 'c2156ce1-bc7d-48cb-abb2-faf27034e68b',\n    mime_type: 'text/csv',\n    drive_download_url: 'https://drive.google.com/demo/data.csv'\n  },\n  {\n    file_id: 'gdrive_xls_' + Date.now(),\n    file_name: 'monthly_report.xlsx',\n    file_type: 'xlsx',\n    file_size_bytes: 204800,\n    drive_path: '/HelloHospital/Reports/monthly_report.xlsx',\n    tenant_id: 'c2156ce1-bc7d-48cb-abb2-faf27034e68b',\n    mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',\n    drive_download_url: 'https://drive.google.com/demo/report.xlsx'\n  }\n];\n\nreturn fileTypes.map(f => ({json: f}));"
+      },
+      "id": "simulate-drive",
+      "name": "Simulate Google Drive Upload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter files by type - separate images, videos, docs, and others\n// Pass through original file data for webhook processing\nconst files = $input.all();\n\nconst images = files.filter(f => ['jpg', 'jpeg', 'png', 'gif'].includes(f.json.file_type));\nconst videos = files.filter(f => ['mp4', 'mov'].includes(f.json.file_type));\nconst docs = files.filter(f => ['pdf', 'docx', 'csv', 'xlsx', 'txt'].includes(f.json.file_type));\nconst others = files.filter(f => !['jpg', 'jpeg', 'png', 'gif', 'mp4', 'mov', 'pdf', 'docx', 'csv', 'xlsx', 'txt'].includes(f.json.file_type));\n\n// Return original file data for webhook processing\nreturn files;"
+      },
+      "id": "filter-by-type",
+      "name": "Filter by File Type",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/api/v1/webhooks/drive-upload",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {"name": "Content-Type", "value": "application/json"},
+            {"name": "X-N8N-Signature", "value": "demo-signature"}
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json}}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "call-fastapi",
+      "name": "Send to FastAPI Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconsole.log('FastAPI Response:', JSON.stringify(response));\n\nif (response.status === 'accepted') {\n  return [{\n    json: {\n      success: true,\n      job_id: response.job_id,\n      message: 'File accepted for processing',\n      timestamp: new Date().toISOString()\n    }\n  }];\n} else if (response.status === 'already_processed') {\n  return [{\n    json: {\n      success: true,\n      message: 'File already processed (idempotent)',\n      timestamp: new Date().toISOString()\n    }\n  }];\n} else {\n  return [{\n    json: {\n      success: false,\n      message: 'Unexpected response: ' + JSON.stringify(response),\n      timestamp: new Date().toISOString()\n    }\n  }];\n}"
+      },
+      "id": "handle-response",
+      "name": "Handle Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (Every 1 min)": {
+      "main": [[{"node": "Simulate Google Drive Upload", "type": "main", "index": 0}]]
+    },
+    "Simulate Google Drive Upload": {
+      "main": [[{"node": "Filter by File Type", "type": "main", "index": 0}]]
+    },
+    "Filter by File Type": {
+      "main": [[{"node": "Send to FastAPI Webhook", "type": "main", "index": 0}]]
+    },
+    "Send to FastAPI Webhook": {
+      "main": [[{"node": "Handle Response", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {"executionOrder": "v1"},
+  "tags": [{"name": "HelloHospital"}]
+}

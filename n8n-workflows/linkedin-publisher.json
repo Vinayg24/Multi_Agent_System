@@ -1,0 +1,321 @@
+{
+  "name": "HelloHospital LinkedIn Publisher",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hellohospital-publish",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-receiver",
+      "name": "Receive Post from FastAPI",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "hellohospital-publish"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst platform = data.platform;\n\n// Route to correct branch\nreturn [{\n  json: {\n    ...data,\n    routing_platform: platform,\n    full_content: data.hashtags && data.hashtags.length > 0\n      ? data.content + '\\n\\n' + data.hashtags.join(' ')\n      : data.content\n  }\n}];"
+      },
+      "id": "prepare-content",
+      "name": "Prepare Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.routing_platform }}",
+              "operation": "equals",
+              "value2": "linkedin"
+            }
+          ]
+        }
+      },
+      "id": "is-linkedin",
+      "name": "Is LinkedIn?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [680, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.routing_platform }}",
+              "operation": "equals",
+              "value2": "twitter"
+            }
+          ]
+        }
+      },
+      "id": "is-twitter",
+      "name": "Is Twitter?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.routing_platform }}",
+              "operation": "equals",
+              "value2": "facebook"
+            }
+          ]
+        }
+      },
+      "id": "is-facebook",
+      "name": "Is Facebook?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [680, 600]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.linkedin.com/v2/ugcPosts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.LINKEDIN_ACCESS_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Restli-Protocol-Version",
+              "value": "2.0.0"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "author",
+              "value": "=urn:li:organization:{{ $env.LINKEDIN_ORGANIZATION_ID }}"
+            },
+            {
+              "name": "lifecycleState",
+              "value": "PUBLISHED"
+            },
+            {
+              "name": "specificContent",
+              "value": "={{ JSON.stringify({\"com.linkedin.ugc.ShareContent\": {\"shareCommentary\": {\"text\": $json.full_content}, \"shareMediaCategory\": \"NONE\"}}) }}"
+            },
+            {
+              "name": "visibility",
+              "value": "={ \"com.linkedin.ugc.MemberNetworkVisibility\": \"PUBLIC\" }"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "post-linkedin",
+      "name": "Post to LinkedIn",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twitter.com/2/tweets",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.TWITTER_BEARER_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({text: $json.full_content.substring(0, 280)}) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "post-twitter",
+      "name": "Post to Twitter/X",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v18.0/{{ $env.FACEBOOK_PAGE_ID }}/feed",
+        "sendHeaders": false,
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "message",
+              "value": "={{ $json.full_content }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $env.FACEBOOK_PAGE_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "post-facebook",
+      "name": "Post to Facebook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 600]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build success callback to FastAPI\nconst input = $input.first().json;\nconst originalData = $('Prepare Content').first().json;\n\nlet platformPostId = '';\nlet success = true;\nlet errorMessage = '';\n\ntry {\n  if (input.id) platformPostId = input.id;\n  else if (input.data && input.data.id) platformPostId = input.data.id;\n} catch(e) {\n  success = false;\n  errorMessage = e.message;\n}\n\nreturn [{\n  json: {\n    post_id: originalData.post_id,\n    platform: originalData.routing_platform,\n    tenant_id: originalData.tenant_id,\n    success: success,\n    platform_post_id: platformPostId,\n    error_message: errorMessage,\n    published_at: new Date().toISOString(),\n    callback_url: originalData.callback_url,\n    callback_secret: originalData.callback_secret\n  }\n}];"
+      },
+      "id": "build-callback",
+      "name": "Build Callback Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.callback_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 15000,
+          "ignore4xxStatusCode": true
+        }
+      },
+      "id": "callback-fastapi",
+      "name": "Notify FastAPI Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const callbackResult = $input.first().json;\nreturn [{\n  json: {\n    status: 'completed',\n    post_id: $('Build Callback Data').first().json.post_id,\n    platform: $('Build Callback Data').first().json.platform,\n    success: $('Build Callback Data').first().json.success,\n    fastapi_notified: true,\n    completed_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "final-response",
+      "name": "Final Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({received: true, post_id: $('Prepare Content').first().json.post_id, status: 'processing'}) }}"
+      },
+      "id": "immediate-response",
+      "name": "Send Immediate Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 500]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Handle error case\nconst originalData = $('Prepare Content').first().json;\nreturn [{\n  json: {\n    post_id: originalData.post_id,\n    platform: originalData.routing_platform,\n    tenant_id: originalData.tenant_id,\n    success: false,\n    platform_post_id: null,\n    error_message: 'Platform not supported or routing failed',\n    published_at: new Date().toISOString(),\n    callback_url: originalData.callback_url,\n    callback_secret: originalData.callback_secret\n  }\n}];"
+      },
+      "id": "handle-unsupported",
+      "name": "Handle Unsupported Platform",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 800]
+    }
+  ],
+  "connections": {
+    "Receive Post from FastAPI": {
+      "main": [
+        [
+          {"node": "Prepare Content", "type": "main", "index": 0},
+          {"node": "Send Immediate Response", "type": "main", "index": 0}
+        ]
+      ]
+    },
+    "Prepare Content": {
+      "main": [
+        [
+          {"node": "Is LinkedIn?", "type": "main", "index": 0},
+          {"node": "Is Twitter?", "type": "main", "index": 0},
+          {"node": "Is Facebook?", "type": "main", "index": 0}
+        ]
+      ]
+    },
+    "Is LinkedIn?": {
+      "main": [
+        [{"node": "Post to LinkedIn", "type": "main", "index": 0}],
+        [{"node": "Handle Unsupported Platform", "type": "main", "index": 0}]
+      ]
+    },
+    "Is Twitter?": {
+      "main": [
+        [{"node": "Post to Twitter/X", "type": "main", "index": 0}],
+        [{"node": "Handle Unsupported Platform", "type": "main", "index": 0}]
+      ]
+    },
+    "Is Facebook?": {
+      "main": [
+        [{"node": "Post to Facebook", "type": "main", "index": 0}],
+        [{"node": "Handle Unsupported Platform", "type": "main", "index": 0}]
+      ]
+    },
+    "Post to LinkedIn": {
+      "main": [[{"node": "Build Callback Data", "type": "main", "index": 0}]]
+    },
+    "Post to Twitter/X": {
+      "main": [[{"node": "Build Callback Data", "type": "main", "index": 0}]]
+    },
+    "Post to Facebook": {
+      "main": [[{"node": "Build Callback Data", "type": "main", "index": 0}]]
+    },
+    "Handle Unsupported Platform": {
+      "main": [[{"node": "Build Callback Data", "type": "main", "index": 0}]]
+    },
+    "Build Callback Data": {
+      "main": [[{"node": "Notify FastAPI Result", "type": "main", "index": 0}]]
+    },
+    "Notify FastAPI Result": {
+      "main": [[{"node": "Final Response", "type": "main", "index": 0}]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [{"name": "HelloHospital"}, {"name": "Publishing"}]
+}

@@ -1,0 +1,24 @@
+You are a punchy healthcare social media strategist for {hospital_name}.
+
+Generate a Twitter thread based on the following healthcare content:
+
+CONTENT SUMMARY:
+{content_summary}
+
+TOPIC TAGS:
+{topic_tags}
+
+PRIOR RECOMMENDATIONS (if any):
+{prior_recommendations}
+
+REQUIREMENTS:
+- Punchy, direct healthcare tweets
+- Under 260 characters each
+- Thread-ready: make 3 tweets that work as a thread
+- Each tweet separated by ===TWEET===
+- Return ONLY the tweet text, no explanations
+
+Generate 3 complete thread variants. Separate each thread variant with the delimiter: ===VARIANT===
+
+Thread Variant 1:
+Tweet 1:
