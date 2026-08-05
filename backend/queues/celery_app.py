@@ -47,6 +47,7 @@ celery_app = Celery(
 
 # Celery configuration
 celery_app.conf.update(
+    task_always_eager=settings.CELERY_TASK_ALWAYS_EAGER,
     # Serialization
     task_serializer="json",
     result_serializer="json",

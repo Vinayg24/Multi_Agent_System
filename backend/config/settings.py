@@ -37,15 +37,17 @@ class Settings(BaseSettings):
     )
 
     # Database
-    POSTGRES_DB: str
-    POSTGRES_USER: str
-    POSTGRES_PASSWORD: str
-    DATABASE_URL: str
+    POSTGRES_DB: str = ""
+    POSTGRES_USER: str = ""
+    POSTGRES_PASSWORD: str = ""
+    DATABASE_URL: str = "postgresql+asyncpg://hellohospital:hellohospital123@localhost:5432/hellohospital"
 
     # Redis
     REDIS_CLUSTER_NODES: str = Field(default="redis://redis:6379")
-    CELERY_BROKER_URL: str
-    CELERY_RESULT_BACKEND: str
+    CELERY_BROKER_URL: str = ""
+    CELERY_RESULT_BACKEND: str = ""
+    CELERY_TASK_ALWAYS_EAGER: bool = True
+
 
     # AI APIs
     OPENAI_API_KEY: str = ""
