@@ -147,6 +147,13 @@ class Settings(BaseSettings):
         """Get Groq API key, handling empty string for optional field."""
         return self.GROQ_API_KEY or ""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.DATABASE_URL.startswith("postgresql://"):
+            self.DATABASE_URL = self.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://", 1)
+        elif self.DATABASE_URL.startswith("postgres://"):
+            self.DATABASE_URL = self.DATABASE_URL.replace("postgres://", "postgresql+asyncpg://", 1)
+
 
 @lru_cache()
 def get_settings() -> Settings:
